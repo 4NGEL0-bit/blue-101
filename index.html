@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DFIR Case File — Atomic Red Team Intrusion | Memory &amp; Disk Forensics</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Chivo+Mono:wght@300;400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+:root{
+  --bg:#0a0d13; --bg2:#0d1119; --panel:rgba(18,24,35,0.72); --panel-solid:#121825;
+  --line:rgba(130,165,205,0.09); --line-str:rgba(130,165,205,0.16);
+  --ink:#c9d4e4; --ink-dim:#7e8ca3; --ink-faint:#4d586c;
+  --cyan:#39bdf8; --amber:#f6b74a; --green:#4ade80; --red:#f2565b; --violet:#a98bfa;
+  --mem:#a98bfa; --disk:#39bdf8; --evt:#f6b74a; --mal:#f2565b; --ok:#4ade80;
+  --thermal:linear-gradient(90deg,#2a6df4,#39bdf8,#4ade80,#f6b74a,#f2565b);
+  --glow-cyan:0 0 28px rgba(57,189,248,0.22); --glow-red:0 0 28px rgba(242,86,91,0.22);
+  --glow-amber:0 0 28px rgba(246,183,74,0.2);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{font-family:'Space Grotesk',system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.65;overflow-x:hidden;position:relative}
+/* ---- blueprint grid + noise + vignette textures ---- */
+body::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:
+    linear-gradient(var(--line) 1px,transparent 1px),
+    linear-gradient(90deg,var(--line) 1px,transparent 1px),
+    linear-gradient(var(--line-str) 1px,transparent 1px),
+    linear-gradient(90deg,var(--line-str) 1px,transparent 1px);
+  background-size:28px 28px,28px 28px,140px 140px,140px 140px;
+  mask-image:radial-gradient(ellipse 120% 90% at 50% 0%,#000 55%,transparent 100%)}
+body::after{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0.05;mix-blend-mode:overlay;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+#dots{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0.6}
+::selection{background:var(--cyan);color:#061018}
+::-webkit-scrollbar{width:9px}::-webkit-scrollbar-track{background:#070a0f}
+::-webkit-scrollbar-thumb{background:#1d2838;border-radius:5px;border:2px solid #070a0f}
+::-webkit-scrollbar-thumb:hover{background:#2a394f}
+.wrap{position:relative;z-index:2}
+.mono{font-family:'JetBrains Mono',monospace}
+/* ---- nav ---- */
+.nav{position:fixed;top:0;left:0;width:100%;z-index:1000;display:flex;justify-content:space-between;align-items:center;
+  padding:14px 34px;backdrop-filter:blur(16px);background:rgba(8,11,16,0.72);border-bottom:1px solid var(--line-str);transition:.3s}
+.nav.small{padding:9px 34px;background:rgba(8,11,16,0.94)}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none}
+.brand-badge{width:38px;height:38px;border:1px solid var(--line-str);border-radius:9px;display:grid;place-items:center;color:var(--cyan);
+  background:radial-gradient(circle at 30% 30%,rgba(57,189,248,.18),transparent);font-size:17px}
+.brand-txt{font-weight:700;letter-spacing:.5px;font-size:15px;color:var(--ink)}
+.brand-txt b{color:var(--cyan);font-weight:700}
+.brand-txt span{display:block;font-size:9.5px;letter-spacing:3px;color:var(--ink-faint);font-weight:500;margin-top:1px}
+.nav-links{display:flex;gap:26px;list-style:none}
+.nav-links a{text-decoration:none;color:var(--ink-dim);font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;font-weight:500;transition:.25s;position:relative}
+.nav-links a:hover{color:var(--cyan)}
+.nav-links a::after{content:'';position:absolute;left:0;bottom:-5px;width:0;height:1.5px;background:var(--cyan);transition:.25s}
+.nav-links a:hover::after{width:100%}
+.ham{display:none;flex-direction:column;gap:5px;cursor:pointer}.ham span{width:23px;height:2px;background:var(--ink);transition:.3s}
+/* ---- hero ---- */
+.hero{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:120px 34px 70px;max-width:1180px;margin:0 auto;position:relative}
+.topo{position:absolute;inset:0;z-index:-1;opacity:.5;pointer-events:none;
+  mask-image:radial-gradient(ellipse 70% 60% at 70% 40%,#000,transparent 75%)}
+.case-tag{display:inline-flex;align-items:center;gap:9px;align-self:flex-start;padding:7px 15px;border:1px solid var(--line-str);border-radius:40px;
+  font-size:11.5px;letter-spacing:2px;text-transform:uppercase;color:var(--amber);background:var(--panel);margin-bottom:26px}
+.case-tag .pip{width:7px;height:7px;border-radius:50%;background:var(--red);box-shadow:0 0 10px var(--red);animation:pip 1.6s infinite}
+@keyframes pip{0%,100%{opacity:1}50%{opacity:.25}}
+.hero h1{font-size:clamp(34px,6vw,68px);line-height:1.05;font-weight:700;letter-spacing:-1px;margin-bottom:18px}
+.hero h1 .g{background:var(--thermal);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.hero .lead{font-size:clamp(16px,2vw,20px);color:var(--ink-dim);max-width:620px;margin-bottom:34px}
+.hero .lead b{color:var(--ink)}
+.meta-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line-str);border:1px solid var(--line-str);border-radius:12px;overflow:hidden;max-width:760px;margin-bottom:38px}
+.meta-cell{background:var(--panel-solid);padding:16px 18px}
+.meta-cell .k{font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--ink-faint);margin-bottom:6px}
+.meta-cell .v{font-family:'JetBrains Mono',monospace;font-size:14px;color:var(--ink);font-weight:500}
+.meta-cell .v.c{color:var(--cyan)}.meta-cell .v.r{color:var(--red)}.meta-cell .v.a{color:var(--amber)}
+.stat-row{display:flex;gap:40px;flex-wrap:wrap}
+.stat .n{font-family:'JetBrains Mono',monospace;font-size:34px;font-weight:700;color:var(--cyan);line-height:1}
+.stat .l{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--ink-faint);margin-top:7px}
+.stat:nth-child(2) .n{color:var(--mem)}.stat:nth-child(3) .n{color:var(--amber)}.stat:nth-child(4) .n{color:var(--red)}
+/* ---- sections ---- */
+section{padding:92px 34px;max-width:1180px;margin:0 auto;position:relative}
+.sec-head{margin-bottom:52px;max-width:720px}
+.sec-tag{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--cyan);display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.sec-tag::before{content:'';width:26px;height:1px;background:var(--cyan)}
+.sec-head h2{font-size:clamp(26px,3.6vw,40px);font-weight:700;letter-spacing:-.5px;line-height:1.15}
+.sec-head p{color:var(--ink-dim);font-size:16px;margin-top:12px}
+.reveal{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s ease}
+.reveal.in{opacity:1;transform:none}
+.card{background:var(--panel);border:1px solid var(--line-str);border-radius:14px;padding:26px;backdrop-filter:blur(8px);transition:.35s;position:relative;overflow:hidden}
+.card:hover{border-color:rgba(57,189,248,.3);transform:translateY(-4px)}
+.card::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:var(--thermal);opacity:0;transition:.35s}
+.card:hover::before{opacity:.7}
+/* summary */
+.sum-grid{display:grid;grid-template-columns:1.3fr 1fr;gap:26px}
+.verdict{border-color:rgba(242,86,91,.3)}
+.verdict .vtop{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.vbadge{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:1px;padding:5px 12px;border-radius:6px;background:rgba(242,86,91,.14);color:var(--red);border:1px solid rgba(242,86,91,.3)}
+.verdict h3{font-size:21px;margin-bottom:10px}
+.verdict p{color:var(--ink-dim);font-size:14.5px}
+.kv{display:flex;flex-direction:column;gap:12px}
+.kv .row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.kv .row:last-child{border:none}
+.kv .lbl{font-size:13px;color:var(--ink-dim)}
+.kv .val{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ink);text-align:right}
+.pill{display:inline-block;font-family:'JetBrains Mono',monospace;font-size:11px;padding:3px 9px;border-radius:5px;background:var(--panel-solid);border:1px solid var(--line-str);color:var(--cyan)}
+/* methodology */
+.method-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.mcard .ic{width:46px;height:46px;border-radius:11px;display:grid;place-items:center;font-size:19px;margin-bottom:16px;border:1px solid var(--line-str)}
+.mcard:nth-child(1) .ic{color:var(--mem);background:rgba(169,139,250,.1)}
+.mcard:nth-child(2) .ic{color:var(--disk);background:rgba(57,189,248,.1)}
+.mcard:nth-child(3) .ic{color:var(--amber);background:rgba(246,183,74,.1)}
+.mcard h4{font-size:16px;margin-bottom:9px}
+.mcard p{font-size:13.5px;color:var(--ink-dim)}
+.insight{margin-top:26px;border-left:3px solid var(--amber);background:linear-gradient(90deg,rgba(246,183,74,.06),transparent);padding:20px 24px;border-radius:0 12px 12px 0}
+.insight h4{color:var(--amber);font-size:14px;letter-spacing:.5px;margin-bottom:8px;display:flex;align-items:center;gap:9px}
+.insight p{font-size:14px;color:var(--ink-dim)}
+.insight code{font-family:'JetBrains Mono',monospace;background:var(--panel-solid);padding:2px 7px;border-radius:5px;color:var(--amber);font-size:12.5px}
+/* kill chain */
+.chain{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;counter-reset:step}
+.node{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line-str);border-radius:12px;padding:20px 18px;position:relative;transition:.35s}
+.node:hover{transform:translateY(-5px);border-color:var(--nc,var(--cyan))}
+.node .t{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--ink-faint);margin-bottom:10px}
+.node .proc{font-family:'JetBrains Mono',monospace;font-weight:600;font-size:14px;color:var(--nc,var(--cyan));margin-bottom:6px;word-break:break-word}
+.node .d{font-size:12px;color:var(--ink-dim)}
+.node .mt{display:inline-block;margin-top:10px;font-family:'JetBrains Mono',monospace;font-size:10px;padding:2px 7px;border-radius:4px;border:1px solid var(--line-str);color:var(--ink-dim)}
+.chain .conn{display:grid;place-items:center;color:var(--ink-faint);padding:0 6px;font-size:14px}
+@media(max-width:860px){.chain{flex-direction:column}.chain .conn{transform:rotate(90deg);padding:8px 0}}
+/* evidence terminal */
+.term{background:#070a10;border:1px solid var(--line-str);border-radius:13px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.4)}
+.term-bar{display:flex;align-items:center;gap:8px;padding:11px 16px;background:#0c1017;border-bottom:1px solid var(--line-str)}
+.td{width:11px;height:11px;border-radius:50%}.td.r{background:#f2565b}.td.y{background:#f6b74a}.td.g{background:#4ade80}
+.term-title{font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--ink-faint);margin-left:8px}
+.term-body{padding:20px 22px;font-family:'JetBrains Mono',monospace;font-size:12.8px;line-height:1.85;overflow-x:auto}
+.term-body .p{color:var(--green)}.term-body .cmd{color:var(--ink)}.term-body .o{color:var(--ink-dim)}
+.term-body .c{color:var(--cyan)}.term-body .a{color:var(--amber)}.term-body .m{color:var(--mal)}.term-body .v{color:var(--violet)}.term-body .ok{color:var(--green)}
+.term-body .sep{color:#223049}
+/* event bars */
+.evt-grid{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-items:center}
+.ebar{display:flex;align-items:center;gap:14px;margin-bottom:11px}
+.ebar .id{font-family:'JetBrains Mono',monospace;font-size:12px;width:132px;color:var(--ink-dim);flex-shrink:0}
+.ebar .id b{color:var(--ink)}
+.ebar .track{flex:1;height:9px;background:#0c1017;border-radius:5px;overflow:hidden}
+.ebar .fill{height:100%;border-radius:5px;width:0;transition:width 1.4s cubic-bezier(.2,.8,.2,1)}
+.ebar .ct{font-family:'JetBrains Mono',monospace;font-size:12px;width:46px;text-align:right;color:var(--ink)}
+/* timeline */
+.tl{position:relative;max-width:900px;margin:0 auto;padding-left:8px}
+.tl::before{content:'';position:absolute;left:14px;top:6px;bottom:6px;width:2px;background:linear-gradient(to bottom,var(--disk),var(--mem),var(--mal))}
+.tl-item{display:flex;gap:26px;margin-bottom:8px;padding:10px 0;position:relative}
+.tl-dot{width:30px;height:30px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;background:var(--bg2);border:2px solid var(--disk);font-size:11px;z-index:2;margin-left:0}
+.tl-item.mem .tl-dot{border-color:var(--mem);color:var(--mem)}
+.tl-item.disk .tl-dot{border-color:var(--disk);color:var(--disk)}
+.tl-item.mal .tl-dot{border-color:var(--mal);color:var(--mal);box-shadow:0 0 14px rgba(242,86,91,.4)}
+.tl-body{flex:1;background:var(--panel);border:1px solid var(--line-str);border-radius:11px;padding:14px 18px;transition:.3s}
+.tl-body:hover{transform:translateX(6px);border-color:var(--line-str)}
+.tl-time{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--amber);margin-bottom:3px}
+.tl-ev{font-size:14px;color:var(--ink)}
+.tl-src{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:1px;text-transform:uppercase;padding:2px 7px;border-radius:4px;border:1px solid var(--line-str);color:var(--ink-dim);margin-left:8px}
+/* mitre */
+.mitre-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
+.mitre{background:var(--panel);border:1px solid var(--line-str);border-radius:12px;padding:20px;transition:.3s;position:relative}
+.mitre:hover{border-color:rgba(242,86,91,.35);transform:translateY(-4px);box-shadow:var(--glow-red)}
+.mitre .tid{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--mal);margin-bottom:8px;font-weight:600}
+.mitre h4{font-size:15px;margin-bottom:7px}
+.mitre p{font-size:12.5px;color:var(--ink-dim)}
+/* severity thermal meter */
+.sev{max-width:720px;margin:36px auto 0;background:var(--panel);border:1px solid var(--line-str);border-radius:16px;padding:30px}
+.sev h3{text-align:center;font-size:15px;letter-spacing:1px;color:var(--ink);margin-bottom:22px;text-transform:uppercase}
+.sev-track{height:16px;border-radius:9px;background:var(--thermal);position:relative;opacity:.9}
+.sev-mark{position:absolute;top:-7px;width:4px;height:30px;background:#fff;border-radius:3px;box-shadow:0 0 12px rgba(255,255,255,.7);left:0;transition:left 1.8s cubic-bezier(.2,.8,.2,1)}
+.sev-labels{display:flex;justify-content:space-between;margin-top:12px;font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:1px;color:var(--ink-faint)}
+.sev-verdict{text-align:center;margin-top:22px;padding:14px;border:1px solid rgba(242,86,91,.3);background:rgba(242,86,91,.07);border-radius:11px}
+.sev-verdict .lv{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:2px;color:var(--mal)}
+.sev-verdict .sc{font-size:22px;font-weight:700;color:var(--ink);margin-top:4px}
+/* honest analysis */
+.honest{display:grid;grid-template-columns:1fr 1fr;gap:26px}
+.hcol h4{font-size:14px;letter-spacing:.5px;margin-bottom:14px;display:flex;align-items:center;gap:9px}
+.hcol.good h4{color:var(--green)}.hcol.lim h4{color:var(--amber)}
+.hlist{list-style:none;display:flex;flex-direction:column;gap:10px}
+.hlist li{font-size:13.5px;color:var(--ink-dim);padding-left:16px;border-left:2px solid var(--line-str)}
+.hcol.good .hlist li{border-color:rgba(74,222,128,.5)}
+.hcol.lim .hlist li{border-color:rgba(246,183,74,.5)}
+/* stack */
+.stack{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+.chip{display:flex;align-items:center;gap:10px;padding:12px 20px;background:var(--panel);border:1px solid var(--line-str);border-radius:10px;min-width:170px;transition:.3s}
+.chip:hover{border-color:rgba(57,189,248,.3);transform:translateY(-3px)}
+.chip i{font-size:19px;color:var(--cyan)}
+.chip .nm{font-size:13.5px;font-weight:600;color:var(--ink)}
+.chip .sub{font-size:10.5px;color:var(--ink-faint)}
+/* footer */
+footer{border-top:1px solid var(--line-str);padding:54px 34px;text-align:center;position:relative;z-index:2;background:rgba(8,11,16,.5)}
+.sig{font-family:'JetBrains Mono',monospace;font-size:26px;font-weight:700;letter-spacing:4px;color:var(--ink);margin-bottom:8px}
+.sig span{background:var(--thermal);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.foot-sub{font-size:13px;color:var(--ink-dim);margin-bottom:6px}
+.foot-copy{font-size:11.5px;color:var(--ink-faint);font-family:'JetBrains Mono',monospace}
+.disclaimer{max-width:620px;margin:22px auto 0;font-size:11.5px;color:var(--ink-faint);line-height:1.7}
+@media(max-width:960px){.sum-grid,.evt-grid,.honest{grid-template-columns:1fr}.method-grid{grid-template-columns:1fr}.meta-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:720px){.nav-links{display:none}.ham{display:flex}.stat-row{gap:26px}.nav-links.open{display:flex;flex-direction:column;position:fixed;inset:0;background:rgba(8,11,16,.98);justify-content:center;align-items:center;gap:28px;z-index:1500}}
+/* ---- loader + finishing touches ---- */
+.loader-screen{position:fixed;inset:0;z-index:9999;background:radial-gradient(ellipse at 50% 42%,#0e1422,#060810 72%);display:grid;place-items:center;transition:opacity .9s ease,visibility .9s ease}
+.loader-screen.gone{opacity:0;visibility:hidden}
+.loader-core{display:flex;flex-direction:column;align-items:center}
+.scan{position:relative;width:130px;height:130px;margin-bottom:34px}
+.scan .ring{position:absolute;inset:0;border-radius:50%;border:2px solid transparent}
+.scan .ring:nth-child(1){border-top-color:var(--cyan);animation:spin 1.4s linear infinite}
+.scan .ring:nth-child(2){inset:15px;border-right-color:var(--amber);animation:spin 2s linear infinite reverse}
+.scan .ring:nth-child(3){inset:30px;border-bottom-color:var(--violet);animation:spin 1s linear infinite}
+.scan .fp{position:absolute;inset:0;display:grid;place-items:center;color:var(--cyan);font-size:33px;filter:drop-shadow(0 0 12px rgba(57,189,248,.5))}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loader-brand{font-family:'JetBrains Mono',monospace;font-size:13px;letter-spacing:6px;color:var(--ink);margin-bottom:5px}
+.loader-brand b{color:var(--cyan)}
+.loader-status{font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:2.5px;color:var(--ink-faint);height:14px;margin-bottom:20px;transition:color .3s}
+.loader-bar{width:230px;height:3px;background:#141b28;border-radius:3px;overflow:hidden}
+.loader-bar i{display:block;height:100%;width:0;background:var(--thermal);animation:load 2.5s cubic-bezier(.4,0,.2,1) forwards}
+@keyframes load{0%{width:0}55%{width:68%}100%{width:100%}}
+.scrollbar{position:fixed;top:0;left:0;height:2px;width:0;background:var(--thermal);z-index:2000}
+.sweep{position:fixed;left:0;right:0;top:-150px;height:150px;z-index:3;pointer-events:none;background:linear-gradient(to bottom,transparent,rgba(57,189,248,.05),transparent);animation:sweep 8s linear infinite}
+@keyframes sweep{to{top:100%}}
+.stamp{position:absolute;top:116px;right:24px;transform:rotate(-11deg);border:2px solid rgba(242,86,91,.4);color:rgba(242,86,91,.6);border-radius:8px;padding:8px 15px;font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:2px;text-transform:uppercase;font-weight:600;text-align:center;opacity:0;animation:stampIn .5s ease 3s forwards;pointer-events:none}
+.stamp small{display:block;font-size:8.5px;letter-spacing:1px;opacity:.8;margin-top:3px}
+@keyframes stampIn{from{opacity:0;transform:rotate(-11deg) scale(1.5)}to{opacity:.9;transform:rotate(-11deg) scale(1)}}
+.glitch{position:relative;color:var(--amber)}
+.glitch::after{content:attr(data-t);position:absolute;left:0;top:0;color:var(--red);clip-path:inset(0 0 55% 0);opacity:0;animation:gl 2.6s infinite}
+@keyframes gl{0%,90%,100%{opacity:0;transform:translateX(0)}92%{opacity:.85;transform:translateX(-2px)}95%{opacity:.6;transform:translateX(2px)}}
+.cursor{display:inline-block;width:8px;height:13px;background:var(--green);margin-left:2px;vertical-align:middle;animation:bl 1s steps(1) infinite}
+@keyframes bl{50%{opacity:0}}
+@media(max-width:720px){.stamp{display:none}}
+</style>
+</head>
+<body>
+<div class="loader-screen" id="loader">
+  <div class="loader-core">
+    <div class="scan"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="fp"><i class="fas fa-fingerprint"></i></div></div>
+    <div class="loader-brand">CASE <b>DFIR-01</b></div>
+    <div class="loader-status" id="lstatus">INITIALIZING</div>
+    <div class="loader-bar"><i></i></div>
+  </div>
+</div>
+<div class="scrollbar" id="sbar"></div>
+<div class="sweep"></div>
+<canvas id="dots"></canvas>
+<div class="wrap">
+
+<nav class="nav" id="nav">
+  <a class="brand" href="#top">
+    <div class="brand-badge"><i class="fas fa-fingerprint"></i></div>
+    <div class="brand-txt">CASE&nbsp;<b>DFIR-01</b><span>ATOMIC RED TEAM</span></div>
+  </a>
+  <ul class="nav-links" id="links">
+    <li><a href="#summary">Summary</a></li>
+    <li><a href="#method">Method</a></li>
+    <li><a href="#attack">Attack</a></li>
+    <li><a href="#memory">Memory</a></li>
+    <li><a href="#disk">Disk</a></li>
+    <li><a href="#timeline">Timeline</a></li>
+    <li><a href="#mitre">ATT&amp;CK</a></li>
+    <li><a href="#honest">Analysis</a></li>
+  </ul>
+  <div class="ham" id="ham"><span></span><span></span><span></span></div>
+</nav>
+
+<!-- HERO -->
+<header class="hero" id="top">
+  <svg class="topo" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+    <g fill="none" stroke="#39bdf8" stroke-width="1" opacity="0.5">
+      <path d="M-50,120 Q200,60 400,140 T850,120"/><path d="M-50,180 Q200,120 400,200 T850,180"/>
+      <path d="M-50,250 Q220,180 420,270 T850,250"/><path d="M-50,330 Q200,250 430,350 T850,330"/>
+      <path d="M-50,410 Q240,330 420,430 T850,410"/><path d="M-50,490 Q200,410 430,510 T850,490"/>
+      <path d="M-50,560 Q220,490 420,580 T850,560"/>
+    </g>
+  </svg>
+  <div class="stamp">Evidence Verified<small>Case DFIR-01 · Authorized Lab</small></div>
+  <div class="case-tag reveal"><span class="pip"></span> Digital Forensics &amp; Incident Response</div>
+  <h1 class="reveal">Anatomy of an<br><span class="g">Atomic Red Team</span> Intrusion</h1>
+  <p class="lead reveal">Memory &amp; disk forensic reconstruction of a PowerShell-driven adversary-emulation attack on a Windows 10 host — analysed <b>host-side, without admin rights and without booting the evidence</b>.</p>
+
+  <div class="meta-grid reveal">
+    <div class="meta-cell"><div class="k">Host</div><div class="v">VICTIM</div></div>
+    <div class="meta-cell"><div class="k">OS</div><div class="v c">Win10 Ent 19045</div></div>
+    <div class="meta-cell"><div class="k">Capture (UTC)</div><div class="v a">2026-02-24 14:25</div></div>
+    <div class="meta-cell"><div class="k">Verdict</div><div class="v r">CONFIRMED</div></div>
+  </div>
+
+  <div class="stat-row reveal">
+    <div class="stat"><div class="n"><span class="count" data-to="2363">0</span></div><div class="l">Sysmon events</div></div>
+    <div class="stat"><div class="n"><span class="count" data-to="4">0</span></div><div class="l">Process-chain depth</div></div>
+    <div class="stat"><div class="n"><span class="count" data-to="5">0</span></div><div class="l">ATT&amp;CK techniques</div></div>
+    <div class="stat"><div class="n"><span class="count" data-to="2">0</span></div><div class="l">Evidence sources</div></div>
+  </div>
+</header>
+
+<!-- SUMMARY -->
+<section id="summary">
+  <div class="sec-head reveal"><div class="sec-tag">01 / Case Overview</div><h2>Executive Summary</h2></div>
+  <div class="sum-grid">
+    <div class="card verdict reveal">
+      <div class="vtop"><span class="vbadge">INCIDENT CONFIRMED</span></div>
+      <h3>Adversary emulation executed on VICTIM</h3>
+      <p>On <b>2026-02-24 at 14:21:33 UTC</b>, user <code class="pill">test</code> launched the <b>Atomic Red Team</b> framework via PowerShell from a VMware shared folder. The session compiled a C# payload in memory, ran host/user discovery, spawned a short-lived <span class="mono">powershell → cmd</span> chain, and wrote an <span class="mono">AtomicRedTeam</span> registry key. The activity is captured consistently across <b>both memory and the Sysmon event log</b>, which corroborate one another.</p>
+    </div>
+    <div class="card reveal">
+      <div class="kv">
+        <div class="row"><span class="lbl">Initial tooling</span><span class="val">Atomic Red Team</span></div>
+        <div class="row"><span class="lbl">Entry vector</span><span class="val">PowerShell (PID 8012)</span></div>
+        <div class="row"><span class="lbl">Staging path</span><span class="val">\\vmware-host\…\PWF-main</span></div>
+        <div class="row"><span class="lbl">Payload build</span><span class="val">csc.exe (in-memory)</span></div>
+        <div class="row"><span class="lbl">Discovery</span><span class="val">hostname · whoami</span></div>
+        <div class="row"><span class="lbl">Persistence artifact</span><span class="val">HKCU\…\AtomicRedTeam</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- METHOD -->
+<section id="method">
+  <div class="sec-head reveal"><div class="sec-tag">02 / Methodology</div><h2>How the evidence was worked</h2>
+    <p>Forensically sound, reproducible, and performed with zero administrator privileges — the evidence machine was never booted.</p></div>
+  <div class="method-grid">
+    <div class="card mcard reveal"><div class="ic"><i class="fas fa-memory"></i></div><h4>Memory forensics</h4><p>Volatility&nbsp;3 (v2.28.2) against the 4&nbsp;GB VMware snapshot <span class="mono">.vmem</span> — <span class="mono">pstree</span>, <span class="mono">psscan</span>, <span class="mono">cmdline</span>, registry plugins.</p></div>
+    <div class="card mcard reveal"><div class="ic"><i class="fas fa-hard-drive"></i></div><h4>Disk forensics</h4><p>The <span class="mono">dissect</span> framework read NTFS <b>directly out of the 18&nbsp;GB VMDK in userspace</b> — no mounting, no admin. Event logs &amp; registry hives carved out.</p></div>
+    <div class="card mcard reveal"><div class="ic"><i class="fas fa-timeline"></i></div><h4>Correlation</h4><p>Event logs parsed with <span class="mono">dissect.eventlog</span> (tolerant of the dirty final chunk a strict parser rejected), then memory &amp; disk merged into one timeline.</p></div>
+  </div>
+  <div class="insight reveal">
+    <h4><i class="fas fa-lightbulb"></i> Analyst note — the blocker that broke the image</h4>
+    <p>Volatility initially failed with <code>translation layer requirement not fulfilled</code>. Root cause: the VMware snapshot metadata <code>.vmsn</code> was stranded inside the VM's <code>.vmx.lck</code> folder. Volatility needs it beside the <code>.vmem</code>, same base name, to resolve the kernel. Restoring it unblocked the entire analysis.</p>
+  </div>
+</section>
+
+<!-- ATTACK -->
+<section id="attack">
+  <div class="sec-head reveal"><div class="sec-tag">03 / Reconstruction</div><h2>The kill chain</h2>
+    <p>Process lineage rebuilt from memory (<span class="mono">psscan</span> recovers the processes that had already exited by capture).</p></div>
+  <div class="chain reveal">
+    <div class="node" style="--nc:var(--ink-dim)"><div class="t">parent</div><div class="proc">explorer.exe</div><div class="d">PID 4712 · user shell</div><span class="mt">legitimate</span></div>
+    <div class="conn"><i class="fas fa-arrow-right-long"></i></div>
+    <div class="node" style="--nc:var(--mal)"><div class="t">14:21:33</div><div class="proc">powershell.exe</div><div class="d">PID 8012 · Atomic Red Team from PWF-main share</div><span class="mt">T1059.001</span></div>
+    <div class="conn"><i class="fas fa-arrow-right-long"></i></div>
+    <div class="node" style="--nc:var(--amber)"><div class="t">14:22:57</div><div class="proc">csc.exe</div><div class="d">compiles C# from <span class="mono">…\Temp\2bjrwha0\</span></div><span class="mt">T1027.004</span></div>
+    <div class="conn"><i class="fas fa-arrow-right-long"></i></div>
+    <div class="node" style="--nc:var(--violet)"><div class="t">14:25:34</div><div class="proc">powershell → cmd.exe</div><div class="d">PID 6756 → 4448 · spawned &amp; exited</div><span class="mt">memory-only</span></div>
+  </div>
+</section>
+
+<!-- MEMORY -->
+<section id="memory">
+  <div class="sec-head reveal"><div class="sec-tag">04 / Volatility 3</div><h2>Memory forensics</h2></div>
+  <div class="term reveal">
+    <div class="term-bar"><span class="td r"></span><span class="td y"></span><span class="td g"></span><span class="term-title">volatility3 — VICTIM-FOR-Snapshot1.vmem</span></div>
+    <div class="term-body">
+<div><span class="p">vol&gt;</span> <span class="cmd">windows.info</span></div>
+<div><span class="o">  OS ............ </span><span class="c">Windows 10 x64 build 19041</span></div>
+<div><span class="o">  User .......... </span><span class="c">test</span><span class="o">  ·  IP </span><span class="c">192.168.29.131</span></div>
+<div><span class="o">  Captured ...... </span><span class="a">2026-02-24 14:25:35 UTC</span></div>
+<div>&nbsp;</div>
+<div><span class="p">vol&gt;</span> <span class="cmd">windows.pstree | psscan</span></div>
+<div><span class="o">  explorer.exe(4712)</span></div>
+<div><span class="o">   └─ </span><span class="m">powershell.exe(8012)</span><span class="o"> → AtomicRedTeam   14:21:33</span></div>
+<div><span class="o">        └─ </span><span class="v">powershell.exe(6756)</span><span class="o"> → cmd.exe(4448)  exited 14:25:34</span></div>
+<div><span class="o">   └─ powershell.exe(5560) → C:\sysmon  </span><span class="ok">(defender)</span></div>
+<div>&nbsp;</div>
+<div><span class="p">vol&gt;</span> <span class="cmd">windows.registry.printkey --key AtomicRedTeam</span></div>
+<div><span class="o">  UsrClass.dat (test) @ </span><span class="c">0x8d875d48b000</span></div>
+<div><span class="o">  HKCU\Software\Classes\</span><span class="m">AtomicRedTeam</span><span class="o">  </span><span class="a">[key present · value empty in snapshot]</span></div>
+<div>&nbsp;</div>
+<div><span class="sep">──</span> <span class="ok">pslist missed PIDs 6756 &amp; 4448; psscan recovered them — the exited-process tell.</span><span class="cursor"></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- DISK -->
+<section id="disk">
+  <div class="sec-head reveal"><div class="sec-tag">05 / dissect + Sysmon</div><h2>Disk forensics</h2>
+    <p>Sysmon Operational log carved straight from <span class="mono">VICTIM-FOR.vmdk</span> in userspace — 2,363 events recovered and parsed.</p></div>
+  <div class="evt-grid">
+    <div class="reveal">
+      <div class="ebar"><span class="id"><b>ID 11</b> FileCreate</span><div class="track"><div class="fill" data-w="100" style="background:var(--disk)"></div></div><span class="ct">1422</span></div>
+      <div class="ebar"><span class="id"><b>ID 13</b> RegSetValue</span><div class="track"><div class="fill" data-w="50" style="background:var(--violet)"></div></div><span class="ct">708</span></div>
+      <div class="ebar"><span class="id"><b>ID 1</b> ProcessCreate</span><div class="track"><div class="fill" data-w="22" style="background:var(--amber)"></div></div><span class="ct">143</span></div>
+      <div class="ebar"><span class="id"><b>ID 22</b> DNS Query</span><div class="track"><div class="fill" data-w="9" style="background:var(--green)"></div></div><span class="ct">32</span></div>
+      <div class="ebar"><span class="id"><b>ID 3</b> NetConnect</span><div class="track"><div class="fill" data-w="7" style="background:var(--cyan)"></div></div><span class="ct">24</span></div>
+      <div class="ebar"><span class="id"><b>ID 8</b> RemoteThread</span><div class="track"><div class="fill" data-w="4" style="background:var(--red)"></div></div><span class="ct">9</span></div>
+    </div>
+    <div class="term reveal">
+      <div class="term-bar"><span class="td r"></span><span class="td y"></span><span class="td g"></span><span class="term-title">sysmon — process creations (attack window)</span></div>
+      <div class="term-body">
+<div><span class="a">14:21:33</span><span class="o"> </span><span class="m">powershell.exe</span><span class="o"> ← explorer.exe</span></div>
+<div><span class="o">          → AtomicRedTeam (PWF-main share)</span></div>
+<div><span class="a">14:22:57</span><span class="o"> </span><span class="c">csc.exe</span><span class="o"> ← powershell</span></div>
+<div><span class="o">          compile @ Temp\2bjrwha0\*.cmdline</span></div>
+<div><span class="a">14:22:58</span><span class="o"> </span><span class="c">cvtres.exe</span><span class="o"> ← csc.exe  (resource link)</span></div>
+<div><span class="a">14:25:07</span><span class="o"> </span><span class="v">hostname.exe</span><span class="o"> ← powershell  </span><span class="ok">T1082</span></div>
+<div><span class="a">14:25:07</span><span class="o"> </span><span class="v">whoami.exe</span><span class="o"> ← powershell  </span><span class="ok">T1033</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- TIMELINE -->
+<section id="timeline">
+  <div class="sec-head reveal"><div class="sec-tag">06 / Super Timeline</div><h2>Merged incident timeline</h2>
+    <p>Memory and disk artifacts fused into a single chronology (UTC).</p></div>
+  <div class="tl">
+    <div class="tl-item disk reveal"><div class="tl-dot"><i class="fas fa-power-off"></i></div><div class="tl-body"><div class="tl-time">02-22 14:55</div><div class="tl-ev">Host boot<span class="tl-src">disk</span></div></div></div>
+    <div class="tl-item disk reveal"><div class="tl-dot"><i class="fas fa-shield"></i></div><div class="tl-body"><div class="tl-time">02-22 14:59</div><div class="tl-ev">Sysmon deployed (powershell → C:\sysmon)<span class="tl-src">disk</span></div></div></div>
+    <div class="tl-item mal reveal"><div class="tl-dot"><i class="fas fa-skull"></i></div><div class="tl-body"><div class="tl-time">02-24 14:21:33</div><div class="tl-ev">Atomic Red Team PowerShell (PID 8012) launched from share<span class="tl-src">mem+disk</span></div></div></div>
+    <div class="tl-item disk reveal"><div class="tl-dot"><i class="fas fa-code"></i></div><div class="tl-body"><div class="tl-time">02-24 14:22:57</div><div class="tl-ev">csc.exe compiles C# payload in memory<span class="tl-src">disk</span></div></div></div>
+    <div class="tl-item disk reveal"><div class="tl-dot"><i class="fas fa-magnifying-glass"></i></div><div class="tl-body"><div class="tl-time">02-24 14:25:07</div><div class="tl-ev">Discovery — hostname.exe &amp; whoami.exe<span class="tl-src">disk</span></div></div></div>
+    <div class="tl-item mem reveal"><div class="tl-dot"><i class="fas fa-terminal"></i></div><div class="tl-body"><div class="tl-time">02-24 14:25:34</div><div class="tl-ev">powershell (6756) → cmd (4448) spawned &amp; exited<span class="tl-src">mem</span></div></div></div>
+    <div class="tl-item mem reveal"><div class="tl-dot"><i class="fas fa-camera"></i></div><div class="tl-body"><div class="tl-time">02-24 14:25:35</div><div class="tl-ev">Memory snapshot captured<span class="tl-src">mem</span></div></div></div>
+  </div>
+</section>
+
+<!-- MITRE -->
+<section id="mitre">
+  <div class="sec-head reveal"><div class="sec-tag">07 / MITRE ATT&amp;CK</div><h2>Technique mapping</h2></div>
+  <div class="mitre-grid">
+    <div class="mitre reveal"><div class="tid">T1059.001</div><h4>PowerShell</h4><p>Atomic Red Team driven entirely through a PowerShell session from a mounted share.</p></div>
+    <div class="mitre reveal"><div class="tid">T1027.004 / T1055</div><h4>Compile After Delivery</h4><p>csc.exe builds a .NET assembly in memory from a Temp staging folder.</p></div>
+    <div class="mitre reveal"><div class="tid">T1082</div><h4>System Info Discovery</h4><p>hostname.exe spawned by the attack PowerShell.</p></div>
+    <div class="mitre reveal"><div class="tid">T1033</div><h4>Owner/User Discovery</h4><p>whoami.exe executed in the same session.</p></div>
+    <div class="mitre reveal"><div class="tid">Registry</div><h4>AtomicRedTeam key</h4><p>HKCU\Software\Classes\AtomicRedTeam created in UsrClass.dat.</p></div>
+  </div>
+  <div class="sev reveal">
+    <h3><i class="fas fa-gauge-high"></i> Incident severity</h3>
+    <div class="sev-track"><div class="sev-mark" id="sevMark"></div></div>
+    <div class="sev-labels"><span>INFO</span><span>LOW</span><span>MEDIUM</span><span>HIGH</span><span>CRITICAL</span></div>
+    <div class="sev-verdict"><div class="lv">CONFIRMED INTRUSION · HIGH</div><div class="sc">Adversary emulation, corroborated across memory + disk</div></div>
+  </div>
+</section>
+
+<!-- HONEST -->
+<section id="honest">
+  <div class="sec-head reveal"><div class="sec-tag">08 / Integrity</div><h2>Honest analysis</h2>
+    <p>What the evidence supports — and, just as important, what it does not.</p></div>
+  <div class="card reveal" style="border-color:rgba(74,222,128,.25)">
+    <div class="honest">
+      <div class="hcol good">
+        <h4><i class="fas fa-circle-check"></i> What the evidence proves</h4>
+        <ul class="hlist">
+          <li>Atomic Red Team executed via PowerShell from the PWF-main share — confirmed in memory <b>and</b> Sysmon.</li>
+          <li>In-memory C# compilation (csc.exe → cvtres.exe) and host/user discovery reconstructed from disk logs.</li>
+          <li>Exited processes (6756, 4448) recovered via psscan — not visible to pslist.</li>
+          <li>AtomicRedTeam registry key present in the victim's UsrClass.dat.</li>
+        </ul>
+      </div>
+      <div class="hcol lim">
+        <h4><i class="fas fa-triangle-exclamation"></i> Limits &amp; caveats</h4>
+        <ul class="hlist">
+          <li>The populated <span class="mono">ART</span> value and the injection thread landed in the Sysmon log's <b class="glitch" data-t="corrupt final chunk">corrupt final chunk</b> — lost from disk, key existence confirmed in memory only.</li>
+          <li>The 9 CreateRemoteThread (ID 8) events are <b>benign VMwareResolutionSet → csrss</b>, not the attack injection.</li>
+          <li>No full plaso super-timeline: plaso absent, EZTools require .NET 9, no admin — timeline built from recovered artifacts instead.</li>
+          <li>Disk read at the Snapshot-1 base state to stay consistent with the memory capture.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- STACK -->
+<section id="stack">
+  <div class="sec-head reveal" style="text-align:center;margin:0 auto 46px"><div class="sec-tag" style="justify-content:center">09 / Toolchain</div><h2>Built with</h2></div>
+  <div class="stack reveal">
+    <div class="chip"><i class="fas fa-memory"></i><div><div class="nm">Volatility 3</div><div class="sub">Memory forensics</div></div></div>
+    <div class="chip"><i class="fas fa-hard-drive"></i><div><div class="nm">dissect</div><div class="sub">Userspace disk read</div></div></div>
+    <div class="chip"><i class="fab fa-python"></i><div><div class="nm">Python 3.12</div><div class="sub">Parsing &amp; glue</div></div></div>
+    <div class="chip"><i class="fas fa-file-shield"></i><div><div class="nm">Sysmon</div><div class="sub">Endpoint telemetry</div></div></div>
+    <div class="chip"><i class="fab fa-windows"></i><div><div class="nm">Win10 / VMware</div><div class="sub">Lab environment</div></div></div>
+  </div>
+</section>
+
+<footer>
+  <div class="sig">G<span>.</span>M<span>.</span>I</div>
+  <p class="foot-sub">Digital Forensics &amp; Incident Response — Atomic Red Team scenario</p>
+  <p class="foot-copy">Case DFIR-01 · Analysed 2026-11-27 · Host-side · No admin · Evidence never booted</p>
+  <p class="disclaimer">Prepared for an authorised academic forensics lab. Findings reflect the specific evidence set analysed; limitations are documented in §08 rather than omitted.</p>
+</footer>
+
+</div>
+<script>
+// loader + scroll progress
+const loader=document.getElementById('loader'),lst=document.getElementById('lstatus'),sbar=document.getElementById('sbar');
+const phases=['MOUNTING EVIDENCE','DECRYPTING SNAPSHOT','PARSING ARTIFACTS','CORRELATING LOGS','REPORT READY'];let _p=0;
+const _lt=setInterval(()=>{if(_p<phases.length){lst.textContent=phases[_p++];if(_p===phases.length)lst.style.color='var(--green)'}else clearInterval(_lt)},480);
+document.documentElement.style.overflow='hidden';
+function endLoad(){loader.classList.add('gone');document.documentElement.style.overflow=''}
+addEventListener('load',()=>setTimeout(endLoad,2800));setTimeout(endLoad,4200);
+addEventListener('scroll',()=>{const h=document.documentElement;sbar.style.width=(h.scrollTop/((h.scrollHeight-h.clientHeight)||1)*100)+'%'});
+// nav shrink + mobile
+const nav=document.getElementById('nav');
+addEventListener('scroll',()=>nav.classList.toggle('small',scrollY>40));
+const ham=document.getElementById('ham'),links=document.getElementById('links');
+ham.onclick=()=>links.classList.toggle('open');
+links.querySelectorAll('a').forEach(a=>a.onclick=()=>links.classList.remove('open'));
+// reveal
+const io=new IntersectionObserver((es)=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);
+  e.target.querySelectorAll?.('.count').forEach(c=>countUp(c));
+  e.target.querySelectorAll?.('.fill').forEach(f=>f.style.width=f.dataset.w+'%');
+}}),{threshold:.14});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+document.querySelectorAll('.ebar').forEach(el=>io.observe(el.closest('.reveal')||el));
+// counters
+function countUp(el){if(el.dataset.done)return;el.dataset.done=1;const to=+el.dataset.to,t0=performance.now(),dur=1400;
+  (function f(t){const p=Math.min((t-t0)/dur,1),e=1-Math.pow(1-p,3);el.textContent=Math.floor(e*to);p<1?requestAnimationFrame(f):el.textContent=to})(t0)}
+// severity marker
+setTimeout(()=>{const m=document.getElementById('sevMark');if(m)m.style.left='78%'},600);
+addEventListener('scroll',function sv(){const s=document.getElementById('sev');},{once:true});
+const sevIO=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const m=document.getElementById('sevMark');if(m)m.style.left='78%'}}),{threshold:.3});
+document.querySelectorAll('.sev').forEach(s=>sevIO.observe(s));
+// dot-matrix canvas (subtle halftone drift)
+const cv=document.getElementById('dots'),cx=cv.getContext('2d');let W,H,pts=[];
+function size(){W=cv.width=innerWidth;H=cv.height=innerHeight}size();addEventListener('resize',size);
+for(let i=0;i<70;i++)pts.push({x:Math.random(),y:Math.random(),s:Math.random()*1.4+0.3,vx:(Math.random()-.5)*0.0003,vy:(Math.random()-.5)*0.0003});
+function draw(){cx.clearRect(0,0,W,H);for(const p of pts){p.x+=p.vx;p.y+=p.vy;if(p.x<0||p.x>1)p.vx*=-1;if(p.y<0||p.y>1)p.vy*=-1;
+  cx.beginPath();cx.arc(p.x*W,p.y*H,p.s,0,7);cx.fillStyle='rgba(57,189,248,0.25)';cx.fill()}requestAnimationFrame(draw)}draw();
+// smooth anchor offset
+document.querySelectorAll('a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{const t=document.querySelector(a.getAttribute('href'));if(t){e.preventDefault();scrollTo({top:t.getBoundingClientRect().top+scrollY-70,behavior:'smooth'})}}));
+console.log('%cDFIR-01 · Atomic Red Team','font:700 18px monospace;color:#39bdf8');
+console.log('%cMemory + Disk forensics · G.M.I','font:12px monospace;color:#f6b74a');
+</script>
+</body>
+</html>
